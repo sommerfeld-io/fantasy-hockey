@@ -263,7 +263,6 @@ jobs:
 
   merge-images:
     runs-on: ubuntu-latest
-    name: fantasy-hockey:${{ github.sha }}
     needs: [
       'build-images',
     ]
