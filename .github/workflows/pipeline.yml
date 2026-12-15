@@ -168,8 +168,9 @@ jobs:
 
   # ----- Build images stage ----------------------------------------------------------------------
 
-  build-image:
-    runs-on: ubuntu-latest
+  build-images:
+    runs-on: ${{ matrix.platform.runner }}
+    name: fantasy-hockey:${{ github.sha }} (${{ matrix.platform.arch }})
     needs: [
       'lint',
       'lint-dockerfile',
@@ -179,15 +180,27 @@ jobs:
       contents: read
       pull-requests: write
       security-events: write
+    strategy:
+      matrix:
+        # The image is built natively per platform (no QEMU emulation). The single-arch images are
+        # pushed by digest only and joined into one multi-arch tag by the 'merge-images' job.
+        platform:
+          - { name: linux/amd64, arch: amd64, runner: ubuntu-latest }
+          - { name: linux/arm64, arch: arm64, runner: ubuntu-24.04-arm }
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
           submodules: true
+      - name: Set image repository
+        env:
+          REGISTRY: ${{ env.REGISTRY }}
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+          IMAGE_NAME: ${{ env.image-name }}
+        run: echo "IMAGE_REPO=$REGISTRY/$DOCKERHUB_USER/$IMAGE_NAME" >> "$GITHUB_ENV"
+        shell: bash
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
       - name: Login to Container Registry
         uses: docker/login-action@v4
         with:
@@ -208,7 +221,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6.2.0
         with:
-          images: ${{ env.REGISTRY }}/${{ secrets.DOCKERHUB_USER }}/${{ env.image-name }}
+          images: ${{ env.IMAGE_REPO }}
           labels: |
             org.opencontainers.image.created=${{ steps.build-date.outputs.created }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -217,21 +230,90 @@ jobs:
             org.opencontainers.image.vendor=sommerfeld-io
             org.opencontainers.image.authors=sebastian@sommerfeld.io
             org.opencontainers.image.documentation=https://sommerfeld-io.github.io/container-images/images/${{ env.image-name }}
-            org.opencontainers.image.base.name=docker.io/library/alpine:3.24.0
+            org.opencontainers.image.base.name=docker.io/library/alpine:3.25.0
             dev.containers.source=https://github.com/sommerfeld-io/fantasy-hockey
             dev.containers.release=${{ github.sha }}
             version=${{ github.sha }}
             org.opencontainers.image.licenses=MIT
-      - name: Build the Docker image and push to registry
+      - name: Build the Docker image (${{ matrix.platform.name }}) and push by digest
+        id: build
         uses: docker/build-push-action@v7
         with:
           context: ${{ env.context }}
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ env.REGISTRY }}/${{ secrets.DOCKERHUB_USER }}/${{ env.image-name }}:${{ github.sha }}
+          platforms: ${{ matrix.platform.name }}
+          outputs: type=image,name=${{ env.IMAGE_REPO }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
           provenance: true
           sbom: true
+      - name: Export digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          [ -n "$DIGEST" ] || { echo "::error::No digest returned by the build step"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+        shell: bash
+      - name: Upload digest
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ env.image-name }}--${{ matrix.platform.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge-images:
+    runs-on: ubuntu-latest
+    name: fantasy-hockey:${{ github.sha }}
+    needs: [
+      'build-images',
+    ]
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+      - name: Download digests
+        uses: actions/download-artifact@v8
+        with:
+          pattern: digests-${{ env.image-name }}--*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+      - name: Login to Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.DOCKERHUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Create multi-arch manifest list ${{ env.image-name }}:${{ github.sha }}
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          REGISTRY: ${{ env.REGISTRY }}
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+          IMAGE_NAME: ${{ env.image-name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          readonly IMAGE="$REGISTRY/$DOCKERHUB_USER/$IMAGE_NAME"
+
+          DIGESTS=(*)
+          if [ "${#DIGESTS[@]}" -ne 2 ]; then
+            echo "::error::Expected 2 digests (amd64 + arm64), found ${#DIGESTS[@]}: ${DIGESTS[*]}"
+            exit 1
+          fi
+
+          SOURCES=()
+          for DIGEST in "${DIGESTS[@]}"; do
+            SOURCES+=("$IMAGE@sha256:$DIGEST")
+          done
+
+          docker buildx imagetools create --tag "$IMAGE:$COMMIT_SHA" "${SOURCES[@]}"
+          docker buildx imagetools inspect "$IMAGE:$COMMIT_SHA"
+        shell: bash
+      - name: Verify SBOM attestation was generated for the pushed image
+        uses: ./.github/actions/verify-sbom
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ secrets.DOCKERHUB_USER }}/${{ env.image-name }}:${{ github.sha }}
 
   # ----- Deploy ----------------------------------------------------------------------
 
@@ -239,7 +321,7 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.ref == 'refs/heads/main' }}
     needs: [
-      'build-image',
+      'merge-images',
       # inspec stage
       # playwright stage
       # maybe some other test stage
@@ -247,6 +329,8 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
       - name: Login to Container Registry
         uses: docker/login-action@v4
         with:
@@ -272,6 +356,10 @@ jobs:
           TARGET_IMAGE="$DOCKERHUB_USER/$IMAGE_NAME:$IMAGE_TAG_EDGE"
           docker buildx imagetools create --tag "$TARGET_IMAGE" "$SRC_IMAGE"
         shell: bash
+      - name: Verify SBOM attestation survived the retag to :${{ env.IMAGE_TAG_EDGE }}
+        uses: ./.github/actions/verify-sbom
+        with:
+          image-ref: ${{ secrets.DOCKERHUB_USER }}/${{ env.image-name }}:${{ env.IMAGE_TAG_EDGE }}
 
   # ----- Release stage ---------------------------------------------------------------------------
 
