@@ -1,9 +1,12 @@
 ---
 name: "Pipeline: Docs"
 
-# Checks the links in all Markdown files (docker compose service markdown-links). Runs on every
-# push, including Markdown-only changes, which "Pipeline: Commit + Test" ignores. Runs the same
-# service as locally - no lint logic lives here. This is the only workflow that lints Markdown.
+# Lints the Markdown docs:
+#   * lint: matrix of docker compose linters (services lint-<linter>): markdown lints all Markdown
+#     files, markdown-links checks their links. To add a linter, add its name to the matrix.
+# Runs on every push, including Markdown-only changes, which "Pipeline: Commit + Test" ignores. Runs
+# the same services as locally - no lint logic lives here. This is the only workflow that lints
+# Markdown.
 
 on:
   push:
@@ -31,10 +34,14 @@ env:
 
 jobs:
 
-  markdown-links:
+  lint:
     runs-on: ubuntu-latest
+    name: ${{ matrix.linter }}
     permissions:
       contents: read
+    strategy:
+      matrix:
+        linter: ['markdown', 'markdown-links']
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -52,6 +59,8 @@ jobs:
           registry: ${{ env.REGISTRY_DHI }}
           username: ${{ secrets.DOCKERHUB_USER }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Run markdown-links from docker-compose.yml
-        run: docker compose up markdown-links --exit-code-from markdown-links
+      - name: Run lint-${{ matrix.linter }} from docker-compose.yml
+        env:
+          LINTER: ${{ matrix.linter }}
+        run: docker compose up "lint-$LINTER" --exit-code-from "lint-$LINTER"
         shell: bash

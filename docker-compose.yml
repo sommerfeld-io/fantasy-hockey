@@ -32,6 +32,7 @@ services:
       - .github/workflows/codeql.yml
       - .github/workflows/copilot-setup-steps.yml
       - .github/workflows/dev-environment.yml
+      - .github/workflows/docs.yml
       - .github/workflows/housekeeping-issues.yml
       - .github/workflows/housekeeping-labels.yml
       - .github/workflows/pipeline.yml
@@ -51,7 +52,25 @@ services:
     command: .
     tty: *tty
 
-  markdown-links:
+  # Lints every Markdown file of this repo (rules: .markdownlint.yml). Excluded: third-party and
+  # generated files, and the BMad
+  # planning records in _bmad-output.
+  lint-markdown:
+    image: davidanson/markdownlint-cli2:v0.23.3
+    volumes: *volumes
+    working_dir: *default-workdir
+    entrypoint: markdownlint-cli2
+    command:
+      - "**/*.md"
+      - "#**/node_modules"
+      - "#**/.terraform"
+      - "#target"
+      - "#_bmad"
+      - "#.claude/skills/bmad-*/**"
+      - "#_bmad-output"
+    tty: *tty
+
+  lint-markdown-links:
     image: lycheeverse/lychee:latest
     volumes: *volumes
     working_dir: *default-workdir

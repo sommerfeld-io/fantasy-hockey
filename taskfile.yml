@@ -61,9 +61,8 @@ tasks:
       - task: symlinks
       - task: docs:readme
       - task: docs:embed-game-rules
-      - for: ['yaml', 'workflows', 'filenames', 'folders', 'gherkin']
+      - for: ['yaml', 'workflows', 'filenames', 'folders', 'gherkin', 'markdown', 'markdown-links']
         cmd: docker compose up lint-{{ .ITEM }} --exit-code-from lint-{{ .ITEM }}
-      - cmd: docker compose up markdown-links --exit-code-from markdown-links
       - task: go:complexity
       - task: go:licenses
 
