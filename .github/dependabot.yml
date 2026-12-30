@@ -13,10 +13,15 @@ registries:
     password: ${{ secrets.DOCKERHUB_TOKEN }}
 
 updates:
+  # All GitHub Actions of the workflows in one pull request.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"
 
   - package-ecosystem: docker
     registries:
