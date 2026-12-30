@@ -56,7 +56,7 @@ services:
   # generated files, and the BMad
   # planning records in _bmad-output.
   lint-markdown:
-    image: davidanson/markdownlint-cli2:v0.23.3
+    image: davidanson/markdownlint-cli2:v0.25.0
     volumes: *volumes
     working_dir: *default-workdir
     entrypoint: markdownlint-cli2
