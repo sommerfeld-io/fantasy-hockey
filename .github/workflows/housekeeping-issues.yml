@@ -5,14 +5,11 @@ on:
   issues:
     types:
       - opened
+  # No paths-ignore: submodule updates must be added to the project, too
   pull_request:
     types:
       - opened
       - assigned
-    paths-ignore:
-      # Git submodules
-      - '.task'
-      - '.vscode'
 
 jobs:
   housekeeping-issues:
