@@ -56,8 +56,9 @@ updates:
   - package-ecosystem: gitsubmodule
     directory: /
     schedule:
-      interval: cron
-      cronjob: "0 * * * *" # every hour
+      interval: daily # Monday to Friday
+      time: "11:30"
+      timezone: Europe/Berlin
     groups:
       submodules:
         patterns:
