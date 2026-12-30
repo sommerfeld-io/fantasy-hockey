@@ -12,10 +12,18 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      # Git submodules
+      - '.task'
+      - '.vscode'
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - main
+    paths-ignore:
+      # Git submodules
+      - '.task'
+      - '.vscode'
   schedule:
     - cron: '0 4 * * 3'
   workflow_dispatch:
